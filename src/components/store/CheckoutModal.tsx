@@ -265,7 +265,11 @@ export function CheckoutModal() {
 
                   <div className="border-t border-[var(--border)] pt-2.5">
                     <p className="font-semibold text-[var(--ink-secondary)]">
-                      Cenário do motor transacional (`Order.checkout`):
+                      Cenário do motor transacional{" "}
+                      <code className="rounded bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink)]">
+                        Order.checkout()
+                      </code>
+                      :
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {SIMULATION_OPTIONS.map((opt) => (

@@ -5,14 +5,16 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useStore } from "@/context/StoreContext";
 
 export function ToastStack() {
-  const { toasts, dismissToast } = useStore();
+  const { toasts, dismissToast, cartOpen } = useStore();
   const reduceMotion = useReducedMotion();
 
   return (
     <div
       aria-live="polite"
       aria-label="Notificações da loja"
-      className="pointer-events-none fixed right-4 bottom-4 z-[var(--z-toast)] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2"
+      className={`pointer-events-none fixed bottom-4 z-[var(--z-toast)] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2 ${
+        cartOpen ? "left-4" : "right-4"
+      }`}
     >
       <AnimatePresence initial={false}>
         {toasts.map((toast) => (
