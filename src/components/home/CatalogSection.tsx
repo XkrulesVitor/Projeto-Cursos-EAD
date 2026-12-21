@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FunnelSimple,
   MagnifyingGlass,
@@ -18,6 +18,7 @@ type SortMode = "featured" | "price-asc" | "price-desc" | "hours-desc" | "alpha"
 export function CatalogSection() {
   const { courses } = useStore();
 
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CourseCategoryId | "all">("all");
   const [selectedLevel, setSelectedLevel] = useState<CourseLevel | "all">("all");
@@ -31,6 +32,30 @@ export function CatalogSection() {
     if (cat && COURSE_CATEGORIES.some((c) => c.id === cat)) {
       setSelectedCategory(cat as CourseCategoryId);
     }
+  }, []);
+
+  // Atalho de teclado "/" para focar a busca do catálogo instantaneamente
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   const filteredCourses = useMemo(() => {
@@ -139,13 +164,22 @@ export function CatalogSection() {
                 aria-hidden="true"
               />
               <input
+                ref={searchInputRef}
                 id="catalog-search"
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar por React, Node.js, Vibe Coding, Python, IA..."
-                className="h-11 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] pr-4 pl-10 text-sm text-[var(--ink)] placeholder:text-[var(--muted)]"
+                className="h-11 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] pr-10 pl-10 text-sm text-[var(--ink)] placeholder:text-[var(--muted)]"
               />
+              {!query && (
+                <kbd
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--muted)] sm:inline-flex"
+                >
+                  /
+                </kbd>
+              )}
             </div>
 
             <div className="md:col-span-3">

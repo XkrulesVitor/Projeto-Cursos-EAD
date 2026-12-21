@@ -4,9 +4,12 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Clock,
+  Crown,
   ShoppingCartSimple,
+  Sparkle,
   Tag,
   Trash,
+  Users,
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -22,6 +25,9 @@ export function CartDrawer() {
     cartItems,
     cartTotals,
     appliedCoupon,
+    isVip,
+    setIsVip,
+    getAvailableSeats,
     removeFromCart,
     clearCart,
     applyCoupon,
@@ -47,6 +53,7 @@ export function CartDrawer() {
   }, [cartOpen, setCartOpen]);
 
   const totalHoursInCart = cartItems.reduce((acc, item) => acc + item.totalHours, 0);
+  const progressivePercent = Math.min(100, Math.round((cartTotals.subtotal / 100.01) * 100));
 
   function handleSubmitCoupon(event: React.FormEvent) {
     event.preventDefault();
@@ -54,6 +61,15 @@ export function CartDrawer() {
     setCouponFeedback(res);
     if (res.ok) setCouponInput("");
   }
+
+  const discountLabel =
+    cartTotals.discountSource === "vip"
+      ? `Benefício VIP (${cartTotals.appliedDiscountPercent}% OFF)`
+      : cartTotals.discountSource === "progressive"
+        ? `Desconto automático > R$ 100 (${cartTotals.appliedDiscountPercent}% OFF)`
+        : cartTotals.discountSource === "coupon" && appliedCoupon
+          ? `Cupom ${appliedCoupon.code} (${cartTotals.appliedDiscountPercent}% OFF)`
+          : null;
 
   return (
     <AnimatePresence>
@@ -107,6 +123,63 @@ export function CartDrawer() {
               </button>
             </div>
 
+            {/* Faixa inteligente do motor de descontos (VIP 20% ou > R$ 100 -> 10%) */}
+            {cartItems.length > 0 && (
+              <div className="border-b border-[var(--border)] bg-[var(--surface-elevated)] px-5 py-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                    {isVip ? (
+                      <>
+                        <Crown size={14} weight="fill" className="text-[var(--primary)]" aria-hidden="true" />
+                        Perfil VIP ativo: 20% OFF automático
+                      </>
+                    ) : cartTotals.remainingForProgressive > 0 ? (
+                      <>
+                        <Sparkle size={14} weight="bold" className="text-[var(--primary)]" aria-hidden="true" />
+                        Faltam{" "}
+                        <strong className="font-mono tabular-nums text-[var(--primary)]">
+                          {formatBRL(cartTotals.remainingForProgressive)}
+                        </strong>{" "}
+                        para 10% OFF automático
+                      </>
+                    ) : (
+                      <>
+                        <Sparkle size={14} weight="fill" className="text-[var(--accent)]" aria-hidden="true" />
+                        10% OFF progressivo (&gt; R$ 100) liberado
+                      </>
+                    )}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsVip(!isVip)}
+                    aria-pressed={isVip}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                      isVip
+                        ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    <Crown size={11} weight={isVip ? "fill" : "bold"} aria-hidden="true" />
+                    {isVip ? "VIP 20% ON" : "Simular VIP"}
+                  </button>
+                </div>
+
+                {!isVip && (
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface)]">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        cartTotals.remainingForProgressive === 0
+                          ? "bg-[var(--accent)]"
+                          : "bg-[var(--primary)]"
+                      }`}
+                      style={{ width: `${progressivePercent}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Lista de itens */}
             <div className="flex-1 overflow-y-auto px-5 py-4">
               {cartItems.length === 0 ? (
@@ -118,7 +191,7 @@ export function CartDrawer() {
                     Seu carrinho está vazio
                   </h3>
                   <p className="mt-1.5 max-w-[30ch] text-sm text-[var(--muted)]">
-                    Explore as 25 trilhas do Núcleo de Projetos, incluindo ofertas a partir de R$ 49,99.
+                    Explore as 25 trilhas do Núcleo de Projetos, incluindo ofertas a partir de R$ 49,99 e 10% OFF acima de R$ 100.
                   </p>
                   <button
                     type="button"
@@ -140,70 +213,78 @@ export function CartDrawer() {
                     </button>
                   </div>
 
-                  {cartItems.map((course) => (
-                    <div
-                      key={course.id}
-                      className="flex gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-3"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCartOpen(false);
-                          setActiveCourse(course);
-                        }}
-                        className="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+                  {cartItems.map((course) => {
+                    const seats = getAvailableSeats(course.id);
+                    return (
+                      <div
+                        key={course.id}
+                        className="flex gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-3"
                       >
-                        <img
-                          src={assetPath(course.image)}
-                          alt={course.imageAlt}
-                          className="h-full w-full object-cover"
-                        />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCartOpen(false);
+                            setActiveCourse(course);
+                          }}
+                          className="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+                        >
+                          <img
+                            src={assetPath(course.image)}
+                            alt={course.imageAlt}
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
 
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCartOpen(false);
-                              setActiveCourse(course);
-                            }}
-                            className="truncate text-left text-sm font-bold text-[var(--ink)] hover:text-[var(--primary)]"
-                          >
-                            {course.title}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeFromCart(course.id)}
-                            aria-label={`Remover ${course.title} do carrinho`}
-                            className="rounded p-1 text-[var(--muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                          >
-                            <Trash size={15} weight="bold" aria-hidden="true" />
-                          </button>
-                        </div>
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCartOpen(false);
+                                setActiveCourse(course);
+                              }}
+                              className="truncate text-left text-sm font-bold text-[var(--ink)] hover:text-[var(--primary)]"
+                            >
+                              {course.title}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeFromCart(course.id)}
+                              aria-label={`Remover ${course.title} do carrinho`}
+                              className="rounded p-1 text-[var(--muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                            >
+                              <Trash size={15} weight="bold" aria-hidden="true" />
+                            </button>
+                          </div>
 
-                        <div className="mt-1 flex items-center gap-2 font-mono text-[11px] text-[var(--muted)] tabular-nums">
-                          <span>{formatCourseCount(course.courseCount)}</span>
-                          <span>/</span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock size={12} weight="bold" aria-hidden="true" />
-                            {formatHours(course.totalHours)}
-                          </span>
-                        </div>
-
-                        <div className="mt-auto flex items-baseline gap-2 pt-2">
-                          <span className="font-mono text-sm font-bold text-[var(--ink)] tabular-nums">
-                            {formatBRL(course.price)}
-                          </span>
-                          {course.originalPrice && course.originalPrice > course.price && (
-                            <span className="font-mono text-[11px] text-[var(--muted)] line-through tabular-nums">
-                              {formatBRL(course.originalPrice)}
+                          <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--muted)] tabular-nums">
+                            <span>{formatCourseCount(course.courseCount)}</span>
+                            <span>/</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock size={12} weight="bold" aria-hidden="true" />
+                              {formatHours(course.totalHours)}
                             </span>
-                          )}
+                            <span>/</span>
+                            <span className="inline-flex items-center gap-1 text-[var(--accent)]">
+                              <Users size={12} weight="bold" aria-hidden="true" />
+                              {seats} {seats === 1 ? "vaga" : "vagas"}
+                            </span>
+                          </div>
+
+                          <div className="mt-auto flex items-baseline gap-2 pt-2">
+                            <span className="font-mono text-sm font-bold text-[var(--ink)] tabular-nums">
+                              {formatBRL(course.price)}
+                            </span>
+                            {course.originalPrice && course.originalPrice > course.price && (
+                              <span className="font-mono text-[11px] text-[var(--muted)] line-through tabular-nums">
+                                {formatBRL(course.originalPrice)}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -216,7 +297,7 @@ export function CartDrawer() {
                     htmlFor="cart-coupon-input"
                     className="block text-xs font-semibold text-[var(--ink)]"
                   >
-                    Cupom de desconto
+                    Cupom de desconto (aplicamos sempre o maior benefício)
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -303,11 +384,11 @@ export function CartDrawer() {
                       </dd>
                     </div>
                   )}
-                  {cartTotals.couponDiscount > 0 && (
+                  {discountLabel && cartTotals.orderDiscount > 0 && (
                     <div className="flex items-center justify-between text-xs text-[var(--accent)]">
-                      <dt>Desconto do cupom</dt>
+                      <dt>{discountLabel}</dt>
                       <dd className="font-mono font-semibold tabular-nums">
-                        -{formatBRL(cartTotals.couponDiscount)}
+                        -{formatBRL(cartTotals.orderDiscount)}
                       </dd>
                     </div>
                   )}

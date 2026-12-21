@@ -32,8 +32,8 @@
   --danger: oklch(0.545 0.195 25.0);
   --danger-soft: oklch(0.950 0.035 25.0);
 
-  --shadow-card: 0 1px 2px oklch(0.15 0 0 / 0.05), 0 8px 24px oklch(0.15 0 0 / 0.04);
-  --shadow-elevated: 0 16px 40px oklch(0.15 0 0 / 0.10);
+  --shadow-card: 0 1px 2px oklch(0.22 0.025 36 / 0.06), 0 10px 26px -14px oklch(0.22 0.03 36 / 0.12);
+  --shadow-elevated: 0 20px 44px -16px oklch(0.20 0.03 36 / 0.18);
 
   /* Escala semantica de camadas */
   --z-sticky: 20;
@@ -161,5 +161,21 @@ button:disabled {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Impressao dedicada do certificado de conclusao em /matriculas/ */
+@media print {
+  header,
+  footer,
+  main {
+    display: none !important;
+  }
+
+  .certificate-printable {
+    position: static !important;
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
   }
 }

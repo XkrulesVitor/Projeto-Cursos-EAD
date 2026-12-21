@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Database, SignOut, UserCircle, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useStore } from "@/context/StoreContext";
+import { isValidEmail } from "@/domain/order";
 
 export function AuthModal() {
   const { authOpen, setAuthOpen, user, supabaseReady, login, logout } = useStore();
@@ -16,12 +17,21 @@ export function AuthModal() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (!authOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAuthOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authOpen, setAuthOpen]);
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
 
-    if (!email.includes("@")) {
-      setError("Informe um e-mail válido.");
+    if (!isValidEmail(email)) {
+      setError("Informe um e-mail válido (ex.: nome@dominio.com).");
       return;
     }
     if (password.length < 6) {

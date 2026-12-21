@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -11,9 +12,11 @@ import {
   Database,
   UserCircle,
 } from "@phosphor-icons/react";
+import { CertificateModal } from "@/components/store/CertificateModal";
 import { useStore } from "@/context/StoreContext";
 import { assetPath } from "@/lib/assets";
 import { formatBRL, formatCourseCount, formatHours } from "@/lib/format";
+import type { CourseTrack, EnrollmentRecord } from "@/types/course";
 
 export default function MatriculasPage() {
   const {
@@ -25,6 +28,10 @@ export default function MatriculasPage() {
     setAuthOpen,
     setActiveCourse,
   } = useStore();
+  const [certificateTarget, setCertificateTarget] = useState<{
+    course: CourseTrack;
+    record: EnrollmentRecord;
+  } | null>(null);
 
   const enrolledItems = enrollments
     .map((record) => {
@@ -206,13 +213,26 @@ export default function MatriculasPage() {
                         />
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setActiveCourse(course)}
-                        className="mt-4 inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--border-strong)]"
-                      >
-                        Ver descrição completa
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveCourse(course)}
+                          className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--border-strong)]"
+                        >
+                          Ver descrição completa
+                        </button>
+
+                        {completed && (
+                          <button
+                            type="button"
+                            onClick={() => setCertificateTarget({ course, record })}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-xs font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)]"
+                          >
+                            <Certificate size={15} weight="bold" aria-hidden="true" />
+                            Emitir Certificado
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -281,6 +301,13 @@ export default function MatriculasPage() {
           })}
         </div>
       )}
+      <CertificateModal
+        open={Boolean(certificateTarget)}
+        studentName={user?.name || "Aluno Cursos EAD"}
+        course={certificateTarget?.course ?? null}
+        record={certificateTarget?.record ?? null}
+        onClose={() => setCertificateTarget(null)}
+      />
     </div>
   );
 }

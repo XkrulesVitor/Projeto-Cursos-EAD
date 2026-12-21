@@ -12,8 +12,16 @@ import { ToastStack } from "./ToastStack";
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--ink)]">
+      <a
+        href="#conteudo-principal"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-toast)] focus:rounded-lg focus:bg-[var(--primary)] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-[var(--primary-ink)] focus:shadow-lg"
+      >
+        Pular para o conteúdo
+      </a>
       <Navbar />
-      <main className="flex-1">{children}</main>
+      <main id="conteudo-principal" className="flex-1">
+        {children}
+      </main>
       <Footer />
       <CartDrawer />
       <CourseDetailModal />

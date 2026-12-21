@@ -1,4 +1,4 @@
-name: Deploy Cursos EAD para GitHub Pages
+name: CI & Deploy Cursos EAD para GitHub Pages
 
 on:
   push:
@@ -22,17 +22,34 @@ jobs:
       - name: Checkout do repositorio
         uses: actions/checkout@v4
 
+      - name: Configurar Python 3.12 (Motor de Pedidos Order)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Executar testes Python com mocks (pytest)
+        working-directory: backend
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -v
+
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
 
-      - name: Instalar dependencias
+      - name: Instalar dependencias Node
         run: npm ci
 
-      - name: Validar catalogo e integridade
+      - name: Validar catalogo e integridade das 25 trilhas
         run: npm run validate:catalog
+
+      - name: Verificar tipos TypeScript
+        run: npm run typecheck
+
+      - name: Executar testes TypeScript (Vitest)
+        run: npm test
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5

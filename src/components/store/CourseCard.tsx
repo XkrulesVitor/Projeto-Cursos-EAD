@@ -34,7 +34,7 @@ export function CourseCard({ course }: CourseCardProps) {
   const discountPercent = getDiscountPercent(course.price, course.originalPrice);
 
   return (
-    <article className="flex h-full flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-[var(--shadow-card)] transition-colors duration-200 hover:border-[var(--border-strong)]">
+    <article className="flex h-full flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-[var(--shadow-card)] transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--border-strong)]">
       {/* Midia 16:9 limpa, sem overlays e sem animacao de escala em img */}
       <button
         type="button"

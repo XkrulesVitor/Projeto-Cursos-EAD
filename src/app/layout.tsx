@@ -14,9 +14,45 @@ import { ThemeProvider } from "@/context/ThemeContext";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://xkrulesvitor.github.io/Projeto-Cursos-EAD/"),
   title: "Cursos EAD | Trilhas de Engenharia de Software, Web, Back-End e IA",
   description:
     "Loja de trilhas de capacitação técnica do Núcleo de Projetos: 25 trilhas, 92 cursos e 564 horas em Web, Back-End, Software, Dados, Cloud e Vibe Coding.",
+  keywords: [
+    "Cursos EAD",
+    "Engenharia de Software",
+    "Next.js",
+    "TypeScript",
+    "Python",
+    "Vibe Coding",
+    "IA Generativa",
+    "Núcleo de Projetos",
+  ],
+  authors: [{ name: "Vitor Hugo Felipe Noronha", url: "https://github.com/XkrulesVitor" }],
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    url: "https://xkrulesvitor.github.io/Projeto-Cursos-EAD/",
+    siteName: "Cursos EAD",
+    title: "Cursos EAD | 25 Trilhas de Engenharia de Software, Web, Back-End e IA",
+    description:
+      "92 cursos e 564 horas com ementa aberta módulo a módulo, motor transacional de checkout, modo claro/escuro e certificado imprimível.",
+    images: [
+      {
+        url: "/images/hero-studio.jpg",
+        width: 1200,
+        height: 750,
+        alt: "Cursos EAD - Trilhas práticas de engenharia de software e IA",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Cursos EAD | 25 Trilhas de Tecnologia e IA",
+    description:
+      "92 cursos e 564 horas com ementa aberta, descontos progressivos e motor transacional de checkout.",
+    images: ["/images/hero-studio.jpg"],
+  },
 };
 
 // Script inline para evitar flash de tema claro/escuro antes da hidratacao React

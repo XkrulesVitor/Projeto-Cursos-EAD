@@ -10,6 +10,21 @@ import {
   type ReactNode,
 } from "react";
 import { COURSES, STORE_COUPONS } from "@/data/courses";
+import {
+  InvalidOrderError,
+  InventoryShortageError,
+  Order,
+  PaymentFailedError,
+  buildDefaultSeatMap,
+  calculateDiscountBreakdown,
+  createDemoPaymentGateway,
+  createStoreInventoryService,
+  loadSeatMap,
+  roundMoney,
+  saveSeatMap,
+  type CheckoutSimulationMode,
+  type DiscountSource,
+} from "@/domain/order";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { getCurrentUser, signInAccount, signOutAccount } from "@/services/authService";
 import { fetchCoursesCatalog } from "@/services/courseService";
@@ -27,11 +42,30 @@ import type {
 
 const CART_STORAGE_KEY = "cursos_ead_cart_v1";
 const COUPON_STORAGE_KEY = "cursos_ead_coupon_v1";
+const VIP_STORAGE_KEY = "cursos_ead_vip_v1";
 
 export interface ToastMessage {
   id: string;
   text: string;
   tone: "success" | "info" | "error";
+}
+
+export interface OrderReceipt {
+  orderId: string;
+  customerName: string;
+  customerEmail: string;
+  chargedAmount: number;
+  discountAmount: number;
+  discountLabel: string;
+  itemTitles: string[];
+  paidAt: string;
+}
+
+export interface CheckoutActionResult {
+  ok: boolean;
+  error?: string;
+  errorCode?: "empty" | "shortage" | "payment";
+  receipt?: OrderReceipt;
 }
 
 interface CartTotals {
@@ -40,6 +74,10 @@ interface CartTotals {
   subtotal: number;
   promoSavings: number;
   couponDiscount: number;
+  orderDiscount: number;
+  appliedDiscountPercent: number;
+  discountSource: DiscountSource;
+  remainingForProgressive: number;
   finalTotal: number;
 }
 
@@ -52,6 +90,11 @@ interface StoreContextValue {
   cartItems: CourseTrack[];
   cartTotals: CartTotals;
   appliedCoupon: CouponCode | null;
+  isVip: boolean;
+  setIsVip: (vip: boolean) => void;
+  getAvailableSeats: (courseId: string) => number;
+  lastReceipt: OrderReceipt | null;
+  clearLastReceipt: () => void;
 
   enrollments: EnrollmentRecord[];
   user: UserProfile | null;
@@ -76,7 +119,11 @@ interface StoreContextValue {
   applyCoupon: (rawCode: string) => { ok: boolean; message: string };
   removeCoupon: () => void;
 
-  completeEnrollment: (customer: { name: string; email: string }) => Promise<boolean>;
+  completeEnrollment: (customer: {
+    name: string;
+    email: string;
+    simulationMode?: CheckoutSimulationMode;
+  }) => Promise<CheckoutActionResult>;
   toggleModuleDone: (courseId: string, moduleId: string) => Promise<void>;
 
   login: (params: {
@@ -92,8 +139,15 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-function roundCurrency(value: number): number {
-  return Math.round(value * 100) / 100;
+function describeDiscountLabel(
+  source: DiscountSource,
+  percent: number,
+  couponCode?: string,
+): string {
+  if (source === "vip") return `Benefício VIP (${percent}% OFF)`;
+  if (source === "progressive") return `Desconto automático > R$ 100 (${percent}% OFF)`;
+  if (source === "coupon" && couponCode) return `Cupom ${couponCode} (${percent}% OFF)`;
+  return "Sem desconto adicional";
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -101,6 +155,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [catalogSource, setCatalogSource] = useState<"local" | "supabase">("local");
   const [cartIds, setCartIds] = useState<string[]>([]);
   const [appliedCoupon, setAppliedCoupon] = useState<CouponCode | null>(null);
+  const [isVip, setIsVip] = useState<boolean>(false);
+  const [seatMap, setSeatMap] = useState<Record<string, number>>(() =>
+    buildDefaultSeatMap(COURSES.map((c) => c.id)),
+  );
+  const [lastReceipt, setLastReceipt] = useState<OrderReceipt | null>(null);
+
   const [enrollments, setEnrollments] = useState<EnrollmentRecord[]>([]);
   const [user, setUser] = useState<UserProfile | null>(null);
 
@@ -125,7 +185,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Hidratacao inicial do catalogo, carrinho, cupom, sessao e matriculas
+  const clearLastReceipt = useCallback(() => {
+    setLastReceipt(null);
+  }, []);
+
+  // Hidratação inicial do catálogo, carrinho, cupom, status VIP, vagas, sessão e matrículas
   useEffect(() => {
     let active = true;
 
@@ -143,8 +207,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const match = STORE_COUPONS.find((c) => c.code === savedCoupon);
           if (match) setAppliedCoupon(match);
         }
+        const savedVip = window.localStorage.getItem(VIP_STORAGE_KEY);
+        if (savedVip === "true") {
+          setIsVip(true);
+        }
       } catch {
-        // Ignora storage indisponivel
+        // Ignora storage indisponível
       }
 
       const [catalogResult, currentUser] = await Promise.all([
@@ -156,6 +224,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       setCourses(catalogResult.courses);
       setCatalogSource(catalogResult.source);
+      setSeatMap(loadSeatMap(catalogResult.courses.map((c) => c.id)));
       setUser(currentUser);
 
       const loadedEnrollments = await loadEnrollments(currentUser?.id);
@@ -175,7 +244,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartIds));
     } catch {
-      // Ignora restricao de armazenamento
+      // Ignora restrição de armazenamento
     }
   }, [cartIds]);
 
@@ -187,9 +256,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         window.localStorage.removeItem(COUPON_STORAGE_KEY);
       }
     } catch {
-      // Ignora restricao de armazenamento
+      // Ignora restrição de armazenamento
     }
   }, [appliedCoupon]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(VIP_STORAGE_KEY, isVip ? "true" : "false");
+    } catch {
+      // Ignora restrição de armazenamento
+    }
+  }, [isVip]);
 
   const enrolledSet = useMemo(
     () => new Set(enrollments.map((item) => item.courseId)),
@@ -205,27 +282,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const cartTotals = useMemo<CartTotals>(() => {
-    const subtotal = roundCurrency(
+    const subtotal = roundMoney(
       cartItems.reduce((acc, item) => acc + item.price, 0),
     );
-    const listTotal = roundCurrency(
+    const listTotal = roundMoney(
       cartItems.reduce((acc, item) => acc + (item.originalPrice ?? item.price), 0),
     );
-    const promoSavings = roundCurrency(Math.max(0, listTotal - subtotal));
-    const couponDiscount = appliedCoupon
-      ? roundCurrency((subtotal * appliedCoupon.discountPercent) / 100)
-      : 0;
-    const finalTotal = roundCurrency(Math.max(0, subtotal - couponDiscount));
+    const promoSavings = roundMoney(Math.max(0, listTotal - subtotal));
+    const breakdown = calculateDiscountBreakdown({
+      rawTotal: subtotal,
+      isVip,
+      couponDiscountPercent: appliedCoupon?.discountPercent ?? 0,
+    });
 
     return {
       itemCount: cartItems.length,
       listTotal,
       subtotal,
       promoSavings,
-      couponDiscount,
-      finalTotal,
+      couponDiscount: breakdown.discountAmount,
+      orderDiscount: breakdown.discountAmount,
+      appliedDiscountPercent: breakdown.appliedPercent,
+      discountSource: breakdown.appliedSource,
+      remainingForProgressive: breakdown.remainingForProgressive,
+      finalTotal: breakdown.finalAmount,
     };
-  }, [cartItems, appliedCoupon]);
+  }, [cartItems, appliedCoupon, isVip]);
+
+  const getAvailableSeats = useCallback(
+    (courseId: string) => seatMap[courseId] ?? 10,
+    [seatMap],
+  );
 
   const isInCart = useCallback(
     (courseId: string) => cartIds.includes(courseId),
@@ -296,51 +383,142 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const completeEnrollment = useCallback(
-    async (customer: { name: string; email: string }) => {
-      if (cartItems.length === 0) return false;
+    async (customer: {
+      name: string;
+      email: string;
+      simulationMode?: CheckoutSimulationMode;
+    }): Promise<CheckoutActionResult> => {
+      const simMode = customer.simulationMode ?? "approve";
+      let updatedSeats: Record<string, number> | null = null;
 
-      let activeUser = user;
-      if (!activeUser && !isSupabaseConfigured) {
-        const result = await signInAccount({
-          email: customer.email,
-          password: "demo-static-session",
-          name: customer.name,
-        });
-        if (result.user) {
-          activeUser = result.user;
-          setUser(result.user);
-        }
+      const inventoryService = createStoreInventoryService(
+        seatMap,
+        (next) => {
+          updatedSeats = next;
+        },
+        simMode === "shortage",
+      );
+      const paymentGateway = createDemoPaymentGateway(simMode);
+
+      const order = new Order(
+        inventoryService,
+        paymentGateway,
+        customer.email,
+        isVip,
+        appliedCoupon?.discountPercent ?? 0,
+        "BRL",
+      );
+
+      for (const course of cartItems) {
+        order.addItem(course.id, course.price, 1);
       }
 
-      const discountFactor = appliedCoupon
-        ? 1 - appliedCoupon.discountPercent / 100
-        : 1;
+      try {
+        const checkoutResult = order.checkout();
 
-      const itemsToEnroll = cartItems.map((course) => ({
-        courseId: course.id,
-        paidPrice: roundCurrency(course.price * discountFactor),
-      }));
+        if (updatedSeats) {
+          setSeatMap(updatedSeats);
+          saveSeatMap(updatedSeats);
+        }
 
-      const nextRecords = await createEnrollments({
-        userId: activeUser?.id,
-        items: itemsToEnroll,
-        couponApplied: appliedCoupon?.code,
-      });
+        let activeUser = user;
+        if (!activeUser && !isSupabaseConfigured) {
+          const result = await signInAccount({
+            email: customer.email,
+            password: "demo-static-session",
+            name: customer.name,
+          });
+          if (result.user) {
+            activeUser = result.user;
+            setUser(result.user);
+          }
+        }
 
-      setEnrollments(nextRecords);
-      setCartIds([]);
-      setAppliedCoupon(null);
-      setCheckoutOpen(false);
-      setCartOpen(false);
-      pushToast(
-        `${itemsToEnroll.length} ${
-          itemsToEnroll.length === 1 ? "trilha liberada" : "trilhas liberadas"
-        } em Minhas Matrículas.`,
-        "success",
-      );
-      return true;
+        const discountFactor = 1 - checkoutResult.breakdown.appliedPercent / 100;
+        const itemsToEnroll = cartItems.map((course) => ({
+          courseId: course.id,
+          paidPrice: roundMoney(course.price * discountFactor),
+        }));
+
+        const discountLabel = describeDiscountLabel(
+          checkoutResult.breakdown.appliedSource,
+          checkoutResult.breakdown.appliedPercent,
+          appliedCoupon?.code,
+        );
+
+        const nextRecords = await createEnrollments({
+          userId: activeUser?.id,
+          items: itemsToEnroll,
+          couponApplied:
+            checkoutResult.breakdown.appliedSource === "coupon"
+              ? appliedCoupon?.code
+              : checkoutResult.breakdown.appliedSource === "vip"
+                ? "VIP20"
+                : checkoutResult.breakdown.appliedSource === "progressive"
+                  ? "AUTO10"
+                  : undefined,
+        });
+
+        const receipt: OrderReceipt = {
+          orderId: checkoutResult.orderId,
+          customerName: customer.name,
+          customerEmail: customer.email,
+          chargedAmount: checkoutResult.chargedAmount,
+          discountAmount: checkoutResult.breakdown.discountAmount,
+          discountLabel,
+          itemTitles: cartItems.map((c) => c.title),
+          paidAt: new Date().toISOString(),
+        };
+
+        setEnrollments(nextRecords);
+        setLastReceipt(receipt);
+        setCartIds([]);
+        setAppliedCoupon(null);
+        setCartOpen(false);
+        pushToast(
+          `Pedido ${receipt.orderId} aprovado! ${itemsToEnroll.length} ${
+            itemsToEnroll.length === 1 ? "trilha liberada" : "trilhas liberadas"
+          }.`,
+          "success",
+        );
+
+        return { ok: true, receipt };
+      } catch (err) {
+        if (err instanceof InvalidOrderError) {
+          return {
+            ok: false,
+            errorCode: "empty",
+            error: "Seu carrinho está vazio. Adicione ao menos uma trilha antes de finalizar.",
+          };
+        }
+
+        if (err instanceof InventoryShortageError) {
+          const course = courses.find((c) => c.id === err.productId);
+          const label = course ? course.title : err.productId;
+          pushToast(`Sem vagas disponíveis para ${label}. Nenhuma cobrança foi feita.`, "error");
+          return {
+            ok: false,
+            errorCode: "shortage",
+            error: `InventoryShortageError: não há vagas disponíveis na turma atual para "${label}". Nenhuma cobrança foi realizada.`,
+          };
+        }
+
+        if (err instanceof PaymentFailedError) {
+          pushToast("Pagamento recusado pelo gateway. Seu carrinho foi mantido.", "error");
+          return {
+            ok: false,
+            errorCode: "payment",
+            error: `PaymentFailedError: ${err.message}. Seu carrinho e as vagas permanecem preservados.`,
+          };
+        }
+
+        return {
+          ok: false,
+          error: "Erro inesperado ao processar o pedido. Tente novamente.",
+        };
+      }
     },
-    [cartItems, user, appliedCoupon, pushToast],
+    [cartItems, courses, user, appliedCoupon, isVip, seatMap, pushToast],
   );
 
   const toggleModuleDone = useCallback(
@@ -395,6 +573,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cartItems,
         cartTotals,
         appliedCoupon,
+        isVip,
+        setIsVip,
+        getAvailableSeats,
+        lastReceipt,
+        clearLastReceipt,
         enrollments,
         user,
         activeCourse,
