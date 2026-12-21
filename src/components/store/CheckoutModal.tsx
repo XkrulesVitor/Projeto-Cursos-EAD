@@ -51,15 +51,17 @@ export function CheckoutModal() {
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
 
+  // Reseta estado do modal apenas ao abrir, sem apagar o recibo quando a sessão do aluno é criada
   useEffect(() => {
     if (checkoutOpen) {
-      setName(user?.name || "");
-      setEmail(user?.email || "");
+      setName((prev) => prev || user?.name || "");
+      setEmail((prev) => prev || user?.email || "");
       setError(null);
       setReceipt(null);
       setSimulationMode("approve");
     }
-  }, [checkoutOpen, user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkoutOpen]);
 
   useEffect(() => {
     if (!checkoutOpen) return;
